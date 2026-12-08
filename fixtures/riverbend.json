@@ -1,0 +1,137 @@
+{
+  "deployment": {
+    "startAt": 1800000000000,
+    "windowMs": 60000,
+    "slotMs": 30000,
+    "latenessMs": 10000,
+    "maxFutureMs": 5000,
+    "leaseMs": 1000,
+    "retryBaseMs": 1000,
+    "retryLimit": 3,
+    "reaches": [
+      {
+        "id": "bend",
+        "minimumGauges": 2,
+        "minimumSlots": 2,
+        "stageWarning": 400,
+        "stageAlarm": 700,
+        "stageClear": 300,
+        "rainWarning": 50,
+        "riseWindows": 2,
+        "clearWindows": 2
+      },
+      {
+        "id": "branch",
+        "minimumGauges": 1,
+        "minimumSlots": 1,
+        "stageWarning": 400,
+        "stageAlarm": 700,
+        "stageClear": 300,
+        "rainWarning": 50,
+        "riseWindows": 2,
+        "clearWindows": 2
+      }
+    ],
+    "recipients": [
+      {
+        "id": "east-desk",
+        "reaches": [
+          "bend"
+        ]
+      },
+      {
+        "id": "night-desk",
+        "reaches": [
+          "bend",
+          "branch"
+        ]
+      }
+    ]
+  },
+  "survey": {
+    "revision": "bank-1",
+    "effectiveAt": 1800000000000,
+    "devices": [
+      {
+        "serial": 41,
+        "channels": [
+          {
+            "channel": 1,
+            "station": "bend-upper",
+            "reach": "bend",
+            "metric": "stage",
+            "curve": [
+              {
+                "raw": 0,
+                "value": 0
+              },
+              {
+                "raw": 1000,
+                "value": 1000
+              }
+            ]
+          },
+          {
+            "channel": 2,
+            "station": "bend-upper",
+            "reach": "bend",
+            "metric": "rain",
+            "curve": [
+              {
+                "raw": 0,
+                "value": 0
+              },
+              {
+                "raw": 100,
+                "value": 100
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "serial": 42,
+        "channels": [
+          {
+            "channel": 1,
+            "station": "bend-lower",
+            "reach": "bend",
+            "metric": "stage",
+            "curve": [
+              {
+                "raw": 0,
+                "value": 0
+              },
+              {
+                "raw": 1000,
+                "value": 1000
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "serial": 94,
+        "channels": [
+          {
+            "channel": 1,
+            "station": "branch-entry",
+            "reach": "branch",
+            "metric": "stage",
+            "curve": [
+              {
+                "raw": 0,
+                "value": 0
+              },
+              {
+                "raw": 1000,
+                "value": 1000
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
+
