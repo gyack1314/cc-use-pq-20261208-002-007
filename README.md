@@ -48,6 +48,12 @@ npm start -- station.sqlite 8080
 
 覆盖变化和警情生命周期会生成独立消息。每席位只有队首先未妥投的一条可领取。临时认领、重试间隔、重试耗尽和签收过程留有凭证，过期认领的令牌失效。耗尽的消息仍可查，席位可以继续处理后续通知。
 
+## 交接班与人工巡查
+
+值班表调整通过交接单正式办理：主管指明接手的河段、接班席位、各河段生效时间（可分期）以及未办结警情的安排（`continue` 由旧班续办至办结，`transfer` 立即转给新班，缺省为 `transfer`）。交接单可撤回尚未生效的河段安排，已生效的部分保持有效。生效时，尚未领取的投递转交接班席位并留下 `transferred` 痕迹；已被有效认领的投递仍归旧席位办结，认领到期或旧席位要求重试时才转交现任责任席位，同一条通知始终只有一项有效办理结果。交接前未办结的警情由交接记录的责任方继续接收其升级与解除通知，已办结的警情不会被重新打开，旧班仍负责的其他河段不受影响。值班表变更与各类提交回执均可安全重送，重复提交返回原回执。
+
+跨河段巡查任务把相关警情挂在同一张任务单上，执行席位必须对全部涉及河段当前有资格。进入人工巡查的警情在水位回落后先发布解除挂起通知，由当时对该警情负责的一方确认巡查证明后才正式解除；收件签收不等同于巡查确认。巡查证明只登记一次并保留派出时的查看人，交接后仍对旧班负责的河段继续有效，也不被两班各自重复登记。`/v1/duty` 给出每河段现任责任席位、在办警情归属、有效认领与巡查任务；`/v1/handover` 与审计留痕供主管在重启后核对交接生效范围与接手席位的待办。
+
 ## 本地接口
 
 读取用查询参数。除帧入口外，提交用 UTF-8 JSON。错误响应含 `error` 和 `message`，重复的有效提交可能返回已有凭证。
@@ -73,6 +79,12 @@ npm start -- station.sqlite 8080
 | POST `/v1/settlements` | `recipient, token, outcome` 和可选 `note`，结果为 `ack` 或 `retry` |
 | GET `/v1/deliveries`、`/v1/attempts` | 查看席位投递，或指定 `recipient, bulletin` 查看认领与签收记录 |
 | GET `/v1/bulletin` | 按 `bulletin` 查封窗依据与各席位投递状态 |
+| POST `/v1/handovers`、GET `/v1/handover`、`/v1/handovers` | 提交交接单 `id, reason, reaches[{reach, to, effectiveAt, incident}]`，按 `id` 查看或列表 |
+| POST `/v1/handovers/withdraw` | `id, reason`，撤回尚未生效的河段安排 |
+| GET `/v1/duty` | 可选 `reach`，查看现任责任席位、在办警情归属、有效认领与巡查任务 |
+| POST `/v1/patrols`、GET `/v1/patrol`、`/v1/patrols` | 派发跨河段巡查 `id, assignee, items[{reach, incident}]`，按 `id` 查看或列表 |
+| POST `/v1/patrols/proof` | `id, proof`，登记巡查证明 |
+| POST `/v1/patrols/confirm` | `id, reach, by` 和可选 `note`，责任人确认巡查后放行解除 |
 | GET `/v1/trace`、`/v1/evidence-pack` | `reach, start, station, metric`，查询封窗所用槽位或导出证据包 |
 | GET `/v1/audit` | 可按 `kind, after, limit` 读取业务留痕 |
 

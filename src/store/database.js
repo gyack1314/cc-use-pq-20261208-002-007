@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { schema, SCHEMA_VERSION } from './schema.js';
+import { MIGRATIONS, schema, SCHEMA_VERSION } from './schema.js';
 import { canonical, fail } from '../support/values.js';
 
 export class StationStore {
@@ -9,13 +9,21 @@ export class StationStore {
     try {
       this.db.exec('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
       this.transaction(() => {
-        const version = this.db.prepare('PRAGMA user_version').get().user_version;
+        let version = this.db.prepare('PRAGMA user_version').get().user_version;
         if (version === 0) {
           this.db.exec(schema);
           this.db.exec('PRAGMA user_version = ' + SCHEMA_VERSION);
-        } else if (version !== SCHEMA_VERSION) {
-          fail('schema-version', 'unsupported station database version', 500);
+          return;
         }
+        while (version !== SCHEMA_VERSION) {
+          const migration = MIGRATIONS[version];
+          if (!migration) {
+            fail('schema-version', 'unsupported station database version', 500);
+          }
+          this.db.exec(migration);
+          version += 1;
+        }
+        this.db.exec('PRAGMA user_version = ' + SCHEMA_VERSION);
       });
       this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
     } catch (error) {

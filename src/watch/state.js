@@ -1,4 +1,4 @@
-export function decide(previous, signal, policy) {
+export function decide(previous, signal, policy, patrolHold = false) {
   const next = { ...previous };
   const changes = [];
   if (signal === 'gap') {
@@ -30,8 +30,15 @@ export function decide(previous, signal, policy) {
     next.incident += 1;
     changes.push('incident-opened');
   } else if (previous.alarm !== 'clear' && next.clear_count >= policy.clearWindows) {
-    next.alarm = 'clear';
-    changes.push('incident-cleared');
+    if (patrolHold) {
+      // 警情已进入人工巡查：水位回落先挂起解除，待责任人确认巡查后放行。
+      if (previous.clear_count < policy.clearWindows) {
+        changes.push('incident-clearing-held');
+      }
+    } else {
+      next.alarm = 'clear';
+      changes.push('incident-cleared');
+    }
   }
   next.rise_count = Math.min(next.rise_count, policy.riseWindows);
   next.clear_count = Math.min(next.clear_count, policy.clearWindows);

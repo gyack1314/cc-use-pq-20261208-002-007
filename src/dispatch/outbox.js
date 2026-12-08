@@ -1,23 +1,22 @@
 import { randomUUID } from 'node:crypto';
 import { fail, integer, oneOf, positiveLimit, shape, text, word } from '../support/values.js';
+import { dutyHolders, knownRecipient, redirectRow } from './handover.js';
 
-export function publishBulletin(store, recipients, now, body) {
+export function publishBulletin(store, config, now, body) {
   const row = store.run('INSERT INTO bulletins(reach, window_start, kind, incident, body) VALUES (?,?,?,?,?)',
     body.reach, body.windowStart, body.kind, body.incident ?? 0, JSON.stringify(body)
   );
   const id = Number(row.lastInsertRowid);
-  for (const recipient of recipients) {
-    if (recipient.reaches.includes(body.reach)) {
-      store.run("INSERT INTO deliveries(recipient, bulletin, state, attempt, due) VALUES (?,?,'pending',0,?)",
-        recipient.id, id, now);
-    }
+  for (const holder of dutyHolders(store, config, body.reach, body.kind, body.incident ?? 0)) {
+    store.run("INSERT INTO deliveries(recipient, bulletin, state, attempt, due) VALUES (?,?,'pending',0,?)",
+      holder, id, now);
   }
   return id;
 }
 
-function requireRecipient(config, value) {
+function requireRecipient(store, config, value) {
   const recipient = word(value, 'recipient');
-  if (!config.recipients.some(({ id }) => id === recipient)) {
+  if (!knownRecipient(store, config, recipient)) {
     fail('unknown-recipient', 'recipient has no duty assignment', 404);
   }
   return recipient;
@@ -42,19 +41,32 @@ function deliveryResult(row) {
   };
 }
 
-function endAttempt(store, row, config, outcome, note, now) {
+function endAttempt(store, config, row, outcome, note, now) {
   const exhausted = outcome !== 'ack' && row.attempt >= config.retryLimit;
-  const state = outcome === 'ack' ? 'acknowledged' : exhausted ? 'exhausted' : 'pending';
-  const due = state === 'pending' ? now + config.retryBaseMs * (2 ** (row.attempt - 1)) : now;
-  store.run('UPDATE deliveries SET state = ?, due = ?, token = NULL, lease_until = NULL, reason = ? WHERE recipient = ? AND bulletin = ?',
-    state, due, note, row.recipient, row.bulletin
-  );
+  let state = outcome === 'ack' ? 'acknowledged' : exhausted ? 'exhausted' : 'pending';
+  let due = state === 'pending' ? now + config.retryBaseMs * (2 ** (row.attempt - 1)) : now;
   store.run('UPDATE delivery_attempts SET resolved_at = ?, outcome = ?, note = ? WHERE token = ?',
     now, outcome, note, row.token);
+  let reason = note;
+  if (outcome !== 'ack') {
+    const bulletin = store.get('SELECT reach, kind, incident FROM bulletins WHERE id = ?', row.bulletin);
+    if (!dutyHolders(store, config, bulletin.reach, bulletin.kind, bulletin.incident).includes(row.recipient)) {
+      // 交接后旧席位要求重试或认领到期：工作转交现任责任席位，而不是回到旧席位待办。
+      const origin = redirectRow(store, config, { ...row, ...bulletin }, now);
+      state = 'transferred';
+      due = now;
+      reason = 'handover:' + origin;
+    }
+  }
+  if (state !== 'transferred') {
+    store.run('UPDATE deliveries SET state = ?, due = ?, token = NULL, lease_until = NULL, reason = ? WHERE recipient = ? AND bulletin = ?',
+      state, due, reason, row.recipient, row.bulletin
+    );
+  }
   store.audit(now, 'delivery-' + outcome, row.recipient + '/' + row.bulletin, {
-    attempt: row.attempt, state, due, reason: note
+    attempt: row.attempt, state, due, reason
   });
-  return deliveryResult({ ...row, state, due, lease_until: null, reason: note });
+  return deliveryResult({ ...row, state, due, lease_until: null, reason });
 }
 
 function lease(store, row, config, now) {
@@ -75,13 +87,13 @@ function lease(store, row, config, now) {
 
 export function claim(store, config, input, now) {
   shape(input, ['recipient'], [], 'duty claim');
-  const recipient = requireRecipient(config, input.recipient);
+  const recipient = requireRecipient(store, config, input.recipient);
   let row = unresolved(store, recipient);
   if (row?.state === 'leased') {
     if (row.lease_until > now) {
       return { delivery: null, readyAt: row.lease_until };
     }
-    endAttempt(store, row, config, 'expired', 'lease expired', now);
+    endAttempt(store, config, row, 'expired', 'lease expired', now);
     row = unresolved(store, recipient);
   }
   if (!row || row.due > now) {
@@ -92,7 +104,7 @@ export function claim(store, config, input, now) {
 
 export function settle(store, config, input, now) {
   shape(input, ['recipient', 'token', 'outcome'], ['note'], 'duty settlement');
-  const recipient = requireRecipient(config, input.recipient);
+  const recipient = requireRecipient(store, config, input.recipient);
   const token = word(input.token, 'lease token');
   const outcome = oneOf(input.outcome, ['ack', 'retry'], 'outcome');
   const note = input.note === undefined ? null : text(input.note, 'settlement note');
@@ -114,12 +126,12 @@ export function settle(store, config, input, now) {
   if (!row) {
     fail('expired-lease', 'delivery lease has been superseded', 409);
   }
-  return { duplicate: false, outcome, delivery: endAttempt(store, row, config, outcome, note, now) };
+  return { duplicate: false, outcome, delivery: endAttempt(store, config, row, outcome, note, now) };
 }
 
 export function deliveryHistory(store, config, input) {
   shape(input, ['recipient'], ['after', 'state', 'limit'], 'delivery query');
-  const recipient = requireRecipient(config, input.recipient);
+  const recipient = requireRecipient(store, config, input.recipient);
   const after = integer(input.after ?? 0, 'after bulletin');
   const limit = positiveLimit(input.limit ?? 50);
   const fields = 'SELECT deliveries.*, bulletins.body FROM deliveries JOIN bulletins ON bulletins.id = deliveries.bulletin';
@@ -128,7 +140,7 @@ export function deliveryHistory(store, config, input) {
   const rows = input.state === undefined
     ? store.all(fields + filter + order, recipient, after, limit + 1)
     : store.all(fields + filter + ' AND state = ?' + order, recipient, after,
-      oneOf(input.state, ['pending', 'leased', 'acknowledged', 'exhausted'], 'delivery state'), limit + 1);
+      oneOf(input.state, ['pending', 'leased', 'acknowledged', 'exhausted', 'transferred'], 'delivery state'), limit + 1);
   const page = rows.slice(0, limit);
   return {
     items: page.map((row) => ({ ...deliveryResult(row), body: JSON.parse(row.body) })),
@@ -138,7 +150,7 @@ export function deliveryHistory(store, config, input) {
 
 export function attemptHistory(store, config, input) {
   shape(input, ['recipient', 'bulletin'], [], 'attempt query');
-  const recipient = requireRecipient(config, input.recipient);
+  const recipient = requireRecipient(store, config, input.recipient);
   const bulletin = integer(input.bulletin, 'bulletin', 1);
   const row = store.get('SELECT * FROM deliveries WHERE recipient = ? AND bulletin = ?', recipient, bulletin);
   if (!row) {
@@ -156,4 +168,3 @@ export function attemptHistory(store, config, input) {
     }))
   };
 }
-

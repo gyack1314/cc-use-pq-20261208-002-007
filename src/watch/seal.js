@@ -1,5 +1,6 @@
 import { compare, fail, integer, positiveLimit, shape, timeRange, word } from '../support/values.js';
 import { publishBulletin } from '../dispatch/outbox.js';
+import { patrolBlocksClearing } from '../dispatch/patrol.js';
 import { surveyAt } from '../survey/catalog.js';
 import { readWindow } from './evidence.js';
 import { decide, stateView } from './state.js';
@@ -12,7 +13,8 @@ function sealWindow(store, config, policy, previous, now) {
   const start = previous.next_start;
   const end = start + config.windowMs;
   const evidence = readWindow(store, policy, config, start, end);
-  const { next, changes } = decide(previous, evidence.signal, policy);
+  const hold = previous.alarm !== 'clear' && patrolBlocksClearing(store, policy.id, previous.incident);
+  const { next, changes } = decide(previous, evidence.signal, policy, hold);
   next.next_start = end;
   const state = stateView(next);
   const detail = { ...evidence, state, changes };
@@ -20,7 +22,7 @@ function sealWindow(store, config, policy, previous, now) {
     policy.id, start, end, now, detail.signal, JSON.stringify(detail));
   store.run('UPDATE watch_state SET next_start = ?, alarm = ?, missing = ?, rise_count = ?, clear_count = ?, incident = ? WHERE reach = ?',
     end, next.alarm, next.missing, next.rise_count, next.clear_count, next.incident, policy.id);
-  const bulletinIds = changes.map((kind) => publishBulletin(store, config.recipients, now, {
+  const bulletinIds = changes.map((kind) => publishBulletin(store, config, now, {
     reach: policy.id,
     windowStart: start,
     windowEnd: end,

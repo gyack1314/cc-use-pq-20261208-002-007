@@ -12,6 +12,10 @@ import { exportBundle } from '../watch/bundle.js';
 import { closeWindows, windowsForReach } from '../watch/seal.js';
 import { dashboard, preview } from '../watch/desk.js';
 import { attemptHistory, claim, deliveryHistory, settle } from '../dispatch/outbox.js';
+import {
+  dutyStatus, fileHandover, handoverInfo, handoverList, syncDuty, withdrawHandover
+} from '../dispatch/handover.js';
+import { confirmPatrol, dispatchPatrol, patrolInfo, patrolList, submitProof } from '../dispatch/patrol.js';
 import { fail, integer, shape } from '../support/values.js';
 
 export class RiverStation {
@@ -22,6 +26,16 @@ export class RiverStation {
 
   now() {
     return integer(this.clock(), 'local time', 0, Number.MAX_SAFE_INTEGER - 366 * 86400000);
+  }
+
+  // 值班相关操作开工前先把到期的交接生效、把逾期且责任已转移的认领归位。
+  synced(operation, input) {
+    const now = this.now();
+    return this.store.transaction(() => {
+      const config = this.store.config();
+      syncDuty(this.store, config, now);
+      return operation(this.store, config, input, now);
+    });
   }
 
   initialize(input) {
@@ -52,18 +66,55 @@ export class RiverStation {
   }
 
   seal(input) {
-    const now = this.now();
-    return this.store.transaction(() => closeWindows(this.store, this.store.config(), input, now));
+    return this.synced((store, config, body, now) => closeWindows(store, config, body, now), input);
   }
 
   claim(input) {
-    const now = this.now();
-    return this.store.transaction(() => claim(this.store, this.store.config(), input, now));
+    return this.synced(claim, input);
   }
 
   settle(input) {
-    const now = this.now();
-    return this.store.transaction(() => settle(this.store, this.store.config(), input, now));
+    return this.synced(settle, input);
+  }
+
+  fileHandover(input) {
+    return this.synced(fileHandover, input);
+  }
+
+  withdrawHandover(input) {
+    return this.synced(withdrawHandover, input);
+  }
+
+  dispatchPatrol(input) {
+    return this.synced(dispatchPatrol, input);
+  }
+
+  patrolProof(input) {
+    return this.synced(submitProof, input);
+  }
+
+  patrolConfirm(input) {
+    return this.synced(confirmPatrol, input);
+  }
+
+  handoverInfo(input) {
+    return this.synced((store, config, query) => handoverInfo(store, query), input);
+  }
+
+  handoverList(input) {
+    return this.synced((store, config, query) => handoverList(store, query), input);
+  }
+
+  patrolInfo(input) {
+    return this.synced((store, config, query) => patrolInfo(store, query), input);
+  }
+
+  patrolList(input) {
+    return this.synced((store, config, query) => patrolList(store, query), input);
+  }
+
+  duty(input) {
+    return this.synced(dutyStatus, input);
   }
 
   write(operation, input) {
@@ -139,7 +190,7 @@ export class RiverStation {
   }
 
   bulletin(input) {
-    return this.store.transaction(() => bulletinEvidence(this.store, input), 'read');
+    return this.synced((store, config, query) => bulletinEvidence(store, query), input);
   }
 
   observations(input) {
@@ -147,7 +198,7 @@ export class RiverStation {
   }
 
   audit(input) {
-    return auditLedger(this.store, input);
+    return this.synced((store, config, query) => auditLedger(store, query), input);
   }
 
   windows(input) {
@@ -155,7 +206,7 @@ export class RiverStation {
   }
 
   watch(input) {
-    return this.readQuery(dashboard, input);
+    return this.synced(dashboard, input);
   }
 
   preview(input) {
@@ -163,15 +214,14 @@ export class RiverStation {
   }
 
   deliveries(input) {
-    return this.readQuery(deliveryHistory, input);
+    return this.synced(deliveryHistory, input);
   }
 
   attempts(input) {
-    return this.readQuery(attemptHistory, input);
+    return this.synced(attemptHistory, input);
   }
 
   close() {
     this.store.close();
   }
 }
-

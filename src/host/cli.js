@@ -10,6 +10,8 @@ const usage = [
   'node src/host/cli.js serve STATE.sqlite [PORT]',
   'node src/host/cli.js survey STATE.sqlite SURVEY.json',
   'node src/host/cli.js spool STATE.sqlite SPOOL.json',
+  'node src/host/cli.js handover STATE.sqlite HANDOVER.json',
+  'node src/host/cli.js patrol STATE.sqlite PATROL.json',
   'node src/host/cli.js status STATE.sqlite',
   'node src/host/cli.js verify EVIDENCE.json'
 ].join('\n');
@@ -17,7 +19,9 @@ const usage = [
 const FILE_INPUT = new Map([
   ['init', 'initialize'],
   ['survey', 'survey'],
-  ['spool', 'spool']
+  ['spool', 'spool'],
+  ['handover', 'fileHandover'],
+  ['patrol', 'dispatchPatrol']
 ]);
 
 async function listen(station, port) {

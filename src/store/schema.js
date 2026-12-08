@@ -1,6 +1,6 @@
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
-export const schema = [
+const base = [
   'CREATE TABLE deployment (id INTEGER PRIMARY KEY CHECK (id = 1), config TEXT NOT NULL) STRICT;',
   'CREATE TABLE surveys (effective_at INTEGER PRIMARY KEY, revision TEXT NOT NULL UNIQUE, document TEXT NOT NULL) STRICT;',
   'CREATE TABLE boots (',
@@ -72,5 +72,41 @@ export const schema = [
   '  id INTEGER PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, reference TEXT NOT NULL,',
   '  detail TEXT NOT NULL',
   ') STRICT;'
-].join('\n');
+];
 
+const duty = [
+  'CREATE TABLE handovers (',
+  '  id TEXT PRIMARY KEY, reason TEXT NOT NULL, filed_at INTEGER NOT NULL,',
+  '  withdrawn_at INTEGER, withdraw_reason TEXT, document TEXT NOT NULL',
+  ') STRICT;',
+  'CREATE TABLE handover_reaches (',
+  '  handover TEXT NOT NULL, reach TEXT NOT NULL, successors TEXT NOT NULL,',
+  '  effective_at INTEGER NOT NULL, incident_mode TEXT NOT NULL,',
+  '  applied_at INTEGER, effect TEXT,',
+  '  PRIMARY KEY (handover, reach), FOREIGN KEY (handover) REFERENCES handovers(id)',
+  ') STRICT;',
+  'CREATE INDEX handover_reaches_due ON handover_reaches(reach, effective_at);',
+  'CREATE TABLE incident_duty (',
+  '  reach TEXT NOT NULL, incident INTEGER NOT NULL, holders TEXT NOT NULL,',
+  '  source TEXT NOT NULL, mode TEXT NOT NULL, recorded_at INTEGER NOT NULL,',
+  '  PRIMARY KEY (reach, incident)',
+  ') STRICT;',
+  'CREATE TABLE patrols (',
+  '  id TEXT PRIMARY KEY, assignee TEXT NOT NULL, note TEXT, dispatched_at INTEGER NOT NULL,',
+  '  document TEXT NOT NULL, proof TEXT, proof_at INTEGER, state TEXT NOT NULL',
+  ') STRICT;',
+  'CREATE TABLE patrol_items (',
+  '  patrol TEXT NOT NULL, reach TEXT NOT NULL, incident INTEGER NOT NULL,',
+  '  confirmed_at INTEGER, confirmed_by TEXT, note TEXT,',
+  '  PRIMARY KEY (patrol, reach), FOREIGN KEY (patrol) REFERENCES patrols(id)',
+  ') STRICT;',
+  'CREATE UNIQUE INDEX patrol_incident_once ON patrol_items(reach, incident);'
+];
+
+export const schema = [...base, ...duty].join('\n');
+
+export const BASE_SCHEMA = base.join('\n');
+
+export const MIGRATIONS = {
+  1: duty.join('\n')
+};
